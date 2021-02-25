@@ -1,0 +1,55 @@
+#!/usr/local/bin/bash
+
+declare -i last_called=0
+declare -i throttle_by=1
+declare -i parallel=1
+declare script=/usr/local/etc/netwatchrc
+
+# parse options
+while getopts "h?c:p" opt; do
+    case "$opt" in
+        h|\?)
+            echo "Use: $0 [-h][-?] [-p] [-c /path/to/script]"
+            exit 0
+            ;;
+        c)  script="$OPTARG"
+            ;;
+        p)  parallel=0
+            throttle_by=0
+            ;;
+    esac
+done
+
+# only print lines every $throttle_by seconds
+function throttle () {
+    while read -r line; do
+        current_time=$(date +%s)
+        if (( current_time > last_called )); then
+            echo -e "${line}"
+            last_called=$((current_time + throttle_by))
+        fi
+    done
+}
+
+# cleanup in case of bad exit
+[ -p netwatch_pipe ] && rm netwatch_pipe
+# create clean pipe
+mkfifo netwatch_pipe
+
+# background this job so we can continue the script, it waits on the pipe.
+# --line-buffered grep is needed because this runs in launchd with no tty
+( scutil < netwatch_pipe | grep -Fe notification --line-buffered | throttle | xargs -L 1 -P $parallel "$script" ) &
+
+# open file descriptor 3 writing to the pipe, so that the pipe stays open forever
+exec 3>netwatch_pipe
+
+# scutil script
+echo 'n.add State:/Network/Global/IPv. "IPv."' > netwatch_pipe
+echo "n.watch" > netwatch_pipe
+
+# cleanup pipe when asked to quit
+trap "rm netwatch_pipe" TERM
+
+# make this script wait for backgrounded job, which waits on pipe, which waits on this script
+# ergo: wait until the trap above gets hit
+wait
