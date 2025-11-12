@@ -1,9 +1,9 @@
-#!/usr/local/bin/bash
+#!/usr/bin/env -P /usr/local/bin:/opt/homebrew/bin bash
 
 declare -i last_called=0
 declare -i throttle_by=1
 declare -i parallel=1
-declare script=/usr/local/etc/netwatchrc
+declare script="$(/usr/bin/env -P /usr/local/bin:/opt/homebrew/bin brew --prefix)/etc/netwatchrc"
 
 # parse options
 while getopts "h?c:p" opt; do
@@ -32,13 +32,13 @@ function throttle () {
 }
 
 # cleanup in case of bad exit
-[ -p netwatch_pipe ] && rm netwatch_pipe
+test -p netwatch_pipe && rm netwatch_pipe
 # create clean pipe
 mkfifo netwatch_pipe
 
 # background this job so we can continue the script, it waits on the pipe.
 # --line-buffered grep is needed because this runs in launchd with no tty
-( scutil < netwatch_pipe | grep -Fe notification --line-buffered | throttle | xargs -L 1 -P $parallel "$script" ) &
+( scutil < netwatch_pipe | grep --fixed-strings --line-buffered -e notification | throttle | xargs -L 1 -P $parallel "$script" ) &
 
 # open file descriptor 3 writing to the pipe, so that the pipe stays open forever
 exec 3>netwatch_pipe
